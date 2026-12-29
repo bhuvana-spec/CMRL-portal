@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CMRL Transaction Reconciliation Portal</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#132238;--mut:#5b6b7f;--line:#d5dee7;--blue:#0a5ca8;--green:#0c8a55;--red:#b73535;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1826;--card:#172336;--ink:#e5edf6;--mut:#9aabc0;--line:#2b3c55;--blue:#62aef0;--green:#4ac892;--red:#f08080}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;min-height:100vh}
+nav{width:220px;background:var(--card);border-right:1px solid var(--line);padding:16px;flex:none}
+nav a{display:block;cursor:pointer;padding:8px 0 8px 18px;border-left:4px solid var(--blue);position:relative}
+nav a:before{content:"";position:absolute;left:-8px;top:13px;width:8px;height:8px;border-radius:9px;background:var(--card);border:2px solid var(--blue)}
+nav a.on{font-weight:700;border-color:var(--green)}nav a.on:before{background:var(--green);border-color:var(--green)}
+.wrap{flex:1;min-width:0}header{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 20px;border-bottom:4px solid var(--blue);background:var(--card)}
+main{padding:20px}h1{font-size:22px;margin:0 0 12px}h2{font-size:16px;margin:20px 0 8px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 9px}
+button{cursor:pointer;border-color:var(--blue);color:var(--blue)}.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.stats div{background:var(--card);padding:12px}.stats b{display:block;font-size:22px}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line)}table{border-collapse:collapse;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}tr[onclick]{cursor:pointer}
+.ok{color:var(--green);font-weight:600}.bad{color:var(--red);font-weight:600}.mut{color:var(--mut)}
+.meter{display:grid;grid-template-columns:150px 1fr 70px;gap:8px;margin:4px 0}.meter i{display:block;height:14px;background:var(--blue);min-width:2px}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);max-width:640px;width:92%}
+.drop{border:2px dashed var(--blue);padding:24px;text-align:center;background:var(--card)}
+@media(max-width:700px){body{display:block}nav{width:auto;display:flex;overflow-x:auto;gap:14px}nav a{white-space:nowrap}}
+@media print{nav,header,.bar,button{display:none}}
+</style></head><body>
+<nav id="nav"></nav><div class="wrap"><header><b>CMRL Transaction Reconciliation Portal</b><span>Demo data · Role <select id="role" onchange="role=this.value;go(ACCESS[role][0])"></select></span></header><main id="main"></main></div><dialog id="dlg"></dialog>
+<script>
+const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),money=n=>'₹'+(+n).toLocaleString('en-IN'),now=()=>new Date().toLocaleString('en-IN');
+const PAGES=['Dashboard','CMRL Transactions','Vendor Upload','Vendor Management','Reconciliation','Payment Management','Refund Management','Exception Management','Automation','Reports','User Management'];
+const ACCESS={Administrator:PAGES,'Finance Employee':PAGES.filter(p=>!/Vendor Man|User/.test(p)),Auditor:PAGES.filter(p=>!/Vendor Man|User|Automation/.test(p)),Management:['Dashboard','Reports']};
+let role='Administrator',page='Dashboard',F={},pg=0,REG=[],pending=null,editing=null;
+const isActive=id=>VENDOR_MASTER.some(v=>v.Vendor_ID==id&&v.Status=='Active'&&!v.Removed);
+const activeOpts=()=>VENDOR_MASTER.filter(v=>isActive(v.Vendor_ID)&&v.Category=='Ticket booking').map(v=>[v.Vendor_ID,v.Vendor_Name]);
+const canEdit=()=>role=='Administrator'||role=='Finance Employee';
+
+// Five core tables
+const VENDOR_MASTER=['CUMTA / Chennai One','Paytm','PhonePe','Uber','Rapido','RedBus','SQR','Namma Yatri','BillDesk','PayU'].map((n,i)=>({Vendor_ID:'V'+(i+1),Vendor_Code:n.replace(/\W/g,'').slice(0,5).toUpperCase(),Vendor_Name:n,Category:i>7?'Payment gateway':'Ticket booking',Status:'Active'}));
+const CMRL=[],VENDOR=[],BATCH=[],RESULTS=[],REVIEW={},AUDIT=[];
+const USERS=[['Asha R','E001','Administrator'],['Karthik S','E002','Finance Employee'],['Meena V','E003','Auditor'],['Ravi K','E004','Management']].map(([Employee_Name,Employee_ID,Role])=>({Employee_Name,Employee_ID,Email:Employee_ID.toLowerCase()+'@demo.example',Role,Status:'Active'}));
+const vname=id=>VENDOR_MASTER.find(v=>v.Vendor_ID==id)?.Vendor_Name||id;
+const ST=['Airport','Guindy','Central','Egmore','Koyambedu','Alandur','Thirumangalam'];
+for(let i=0;i<48;i++){
+ const v=i%6,amt=[20,30,40,50][i%4],date='2026-12-'+(26+i%3),ref='TXN'+(1000+i),refund=i%11==5;
+ const c={CMRL_Transaction_ID:'C'+i,Vendor_ID:'V'+(v+1),Ticket_ID:'TKT'+(5000+i),TXN_Reference_Number:ref,Source_Station:ST[i%7],Destination_Station:ST[(i+3)%7],Ticket_Amount:amt,Payment_Method:['UPI','Card','Wallet'][i%5%3],Payment_Status:i%17==9?'Pending':i%23==7?'Failed':i%29==11?'Reversed':'Success',Ticket_Status:refund?'Cancelled':'Issued',Refund_Reference:refund?'RF'+i:'',Refund_Amount:refund?amt:0,Refund_Status:refund?'Completed':'',Purchase_DateTime:date+' '+String(6+i%14).padStart(2,'0')+':15'};
+ if(i%13!=12)CMRL.push(c);
+ if(i%10==8)continue;
+ const t={...c,Vendor_Transaction_ID:'VT'+i,Upload_Batch_ID:'B'+(v+1),Merchant_Order_ID:'MO'+(9000+i),Vendor_Name:vname(c.Vendor_ID)};delete t.CMRL_Transaction_ID;
+ if(i%9==4)t.Ticket_Amount-=5;
+ if(i%14==3)t.Payment_Status='Failed';
+ if(refund&&i>20)t.Refund_Status='Pending';
+ VENDOR.push(t);if(i%19==6)VENDOR.push({...t,Vendor_Transaction_ID:'VT'+i+'D'});
+}
+for(let v=1;v<7;v++){const n=VENDOR.filter(t=>t.Vendor_ID=='V'+v).length;BATCH.push({Upload_Batch_ID:'B'+v,Vendor_ID:'V'+v,File_Name:'demo_vendor_'+v+'.csv',File_Type:'CSV',Report_Date_From:'2026-12-26',Report_Date_To:'2026-12-28',Total_Rows:n,Successful_Rows:n,Failed_Rows:0,Duplicate_Rows:0,Upload_Status:'Imported',Uploaded_By:'Demo seed',Uploaded_At:'2026-12-29 09:00'})}
+
+function reconcile(date,vid){
+ const hit=r=>isActive(r.Vendor_ID)&&(!date||r.Purchase_DateTime.startsWith(date))&&(!vid||r.Vendor_ID==vid),key=r=>r.Vendor_ID+'|'+r.TXN_Reference_Number,keys=new Set([...CMRL,...VENDOR].filter(hit).map(key));
+ keys.forEach(k=>{
+  const cs=CMRL.filter(r=>key(r)==k),vs=VENDOR.filter(r=>key(r)==k),c=cs[0],v=vs[0],b=c||v;
+  const s=cs.length>1||vs.length>1?'DUPLICATE':!v?'CMRL_ONLY':!c?'VENDOR_ONLY':c.Ticket_Amount!=v.Ticket_Amount?'AMOUNT_MISMATCH':c.Refund_Amount!=v.Refund_Amount||c.Refund_Status!=v.Refund_Status?'REFUND_MISMATCH':c.Payment_Status!=v.Payment_Status||c.Ticket_Status!=v.Ticket_Status||(c.Ticket_ID&&v.Ticket_ID&&c.Ticket_ID!=v.Ticket_ID)?'STATUS_MISMATCH':'MATCHED';
+  const row={Reconciliation_ID:'R-'+k,CMRL_Transaction_ID:c?.CMRL_Transaction_ID||'',Vendor_Transaction_ID:v?.Vendor_Transaction_ID||'',Vendor_ID:b.Vendor_ID,Vendor_Name:vname(b.Vendor_ID),Matching_Reference:b.TXN_Reference_Number,Date:b.Purchase_DateTime.slice(0,10),Payment_Method:b.Payment_Method,CMRL_Amount:c?.Ticket_Amount||0,Vendor_Amount:v?.Ticket_Amount||0,Difference_Amount:(c?.Ticket_Amount||0)-(v?.Ticket_Amount||0),Reconciliation_Status:s,Created_At:now()};
+  const i=RESULTS.findIndex(r=>r.Reconciliation_ID==row.Reconciliation_ID);
+  if(REVIEW[row.Reconciliation_ID]&&i>=0&&RESULTS[i].Reconciliation_Status!=s)REVIEW[row.Reconciliation_ID].Review_Status='Open';
+  i<0?RESULTS.push(row):RESULTS[i]=row;
+ });
+ return keys.size;
+}
+const rev=r=>REVIEW[r.Reconciliation_ID]||{Review_Status:r.Reconciliation_Status=='MATCHED'?'Not required':'Open',Assigned_To:'',Remarks:'',History:[]};
+const results=()=>filt(RESULTS).map(r=>({...r,Review_Status:rev(r).Review_Status,Assigned_To:rev(r).Assigned_To,Remarks:rev(r).Remarks}));
+function filt(a){const q=(F.q||'').toLowerCase();return a.filter(r=>{const d=(r.Date||r.Purchase_DateTime||'').slice(0,10);return(!F.from||d>=F.from)&&(!F.to||d<=F.to)&&(!F.vendor||r.Vendor_ID==F.vendor)&&(!F.method||r.Payment_Method==F.method)&&(!F.status||[r.Reconciliation_Status,r.Ticket_Status,r.Payment_Status,r.Status].includes(F.status))&&(!q||Object.values(r).join(' ').toLowerCase().includes(q))})}
+
+const set=(k,v)=>{F[k]=v;pg=0;render()};
+const sel=(k,label,opts)=>`<select aria-label="${label}" onchange="set('${k}',this.value)"><option value="">${label}</option>${opts.map(o=>{const[v,t]=Array.isArray(o)?o:[o,o];return`<option value="${esc(v)}" ${F[k]==v?'selected':''}>${esc(t)}</option>`}).join('')}</select>`;
+const vopts=()=>VENDOR_MASTER.map(v=>[v.Vendor_ID,v.Vendor_Name+(v.Removed?' (removed)':'')]);
+const bar=(statuses,extra='')=>`<div class="bar"><input placeholder="Search, then press Enter" value="${esc(F.q)}" onchange="set('q',this.value)"><label>From <input type="date" value="${F.from||''}" onchange="set('from',this.value)"></label><label>To <input type="date" value="${F.to||''}" onchange="set('to',this.value)"></label>${sel('vendor','All vendors',vopts())}${sel('method','All methods',['UPI','Card','Wallet'])}${statuses?sel('status','All statuses',statuses):''}${extra}</div>`;
+const STAT=['MATCHED','AMOUNT_MISMATCH','STATUS_MISMATCH','CMRL_ONLY','VENDOR_ONLY','DUPLICATE','REFUND_MISMATCH'];
+function table(cols,rows,click,size=12){
+ const id=REG.push({rows,click})-1,n=Math.max(1,Math.ceil(rows.length/size)),p=Math.min(pg,n-1);
+ return`<div class="scroll"><table><tr>${cols.map(c=>`<th>${c.replace(/_/g,' ')}</th>`).join('')}</tr>${rows.slice(p*size,p*size+size).map((r,i)=>`<tr ${click?`tabindex="0" onclick="REG[${id}].click(REG[${id}].rows[${p*size+i}])" onkeydown="if(event.key=='Enter')this.click()"`:''}>${cols.map(c=>{const v=c=='Vendor_ID'?vname(r[c]):r[c];return`<td class="${v=='MATCHED'?'ok':/MISMATCH|_ONLY|DUPLICATE/.test(v)?'bad':''}">${esc(v)}</td>`}).join('')}</tr>`).join('')||'<tr><td>No records. Change the filters or upload a file.</td></tr>'}</table></div>${n>1?`<div class="bar"><button onclick="pg=${Math.max(0,p-1)};render()">Previous</button> Page ${p+1} of ${n} <button onclick="pg=${Math.min(n-1,p+1)};render()">Next</button></div>`:''}`;
+}
+const meters=(title,data,fmt=x=>x)=>{const m=Math.max(1,...data.map(d=>d[1]));return`<h2>${title}</h2>`+data.map(([l,v])=>`<div class="meter"><span>${esc(l)}</span><span><i style="width:${v/m*100}%"></i></span><span>${fmt(v)}</span></div>`).join('')};
+const sum=(a,k)=>a.reduce((s,r)=>s+r[k],0),group=(a,k)=>a.reduce((o,r)=>((o[r[k]]??=[]).push(r),o),{});
+function modal(html){$('dlg').innerHTML=html+'<p><button onclick="$(\'dlg\').close()">Close</button></p>';$('dlg').open||$('dlg').showModal()}
+const kv=o=>o?Object.entries(o).filter(e=>typeof e[1]!='object').map(([k,v])=>`<div><span class="mut">${k.replace(/_/g,' ')}:</span> ${esc(v)}</div>`).join(''):'<p class="bad">No record</p>';
+function detail(r){
+ const c=CMRL.find(x=>x.CMRL_Transaction_ID==r.CMRL_Transaction_ID),v=VENDOR.find(x=>x.Vendor_Transaction_ID==r.Vendor_Transaction_ID),x=rev(r),f=['Ticket_ID','TXN_Reference_Number','Ticket_Amount','Payment_Status','Ticket_Status','Refund_Amount','Refund_Status'];
+ modal(`<h2>${esc(r.Matching_Reference)}: ${r.Reconciliation_Status}</h2><p>Difference: ${money(r.Difference_Amount)}</p><table><tr><th>Field</th><th>CMRL</th><th>Vendor</th></tr>${f.map(k=>`<tr class="${c?.[k]!==v?.[k]?'bad':''}"><td>${k.replace(/_/g,' ')}</td><td>${esc(c?.[k]??'Missing')}</td><td>${esc(v?.[k]??'Missing')}</td></tr>`).join('')}</table>${canEdit()&&r.Reconciliation_Status!='MATCHED'?`<div class="bar"><select id="emp"><option value="">Assign employee</option>${USERS.filter(u=>u.Status=='Active').map(u=>`<option ${x.Assigned_To==u.Employee_Name?'selected':''}>${esc(u.Employee_Name)}</option>`).join('')}</select><select id="rs">${['Open','In review','Resolved'].map(s=>`<option ${x.Review_Status==s?'selected':''}>${s}</option>`).join('')}</select><input id="rm" placeholder="Remarks" value="${esc(x.Remarks)}"><button id="save">Save review</button></div>`:''}<h2>History</h2>${x.History.map(h=>`<div>${esc(h)}</div>`).join('')||'<p class="mut">No changes yet.</p>'}`);
+ if($('save'))$('save').onclick=()=>{const s=$('rs').value,m=$('rm').value.trim();if(s=='Resolved'&&!m)return alert('Add remarks explaining the resolution.');const h=`${now()} · ${role}: ${s}, ${$('emp').value||'unassigned'}. ${m}`;REVIEW[r.Reconciliation_ID]={Review_Status:s,Assigned_To:$('emp').value,Remarks:m,History:[...x.History,h]};AUDIT.push(r.Matching_Reference+' '+h);$('dlg').close();render()};
+}
+function download(name,rows){if(!rows.length)return alert('Nothing to export.');const cols=Object.keys(rows[0]),q=v=>{let s=String(v??'');if(typeof v=='string'&&/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[cols.join(','),...rows.map(r=>cols.map(c=>q(r[c])).join(','))].join('\n')],{type:'text/csv'}));a.download=name;a.click()}
+
+// CSV upload
+const FIELDS=['TXN_Reference_Number','Ticket_ID','Merchant_Order_ID','Ticket_Amount','Payment_Method','Payment_Status','Ticket_Status','Refund_Amount','Refund_Status','Purchase_DateTime'];
+function parseCSV(t){const out=[];let row=[],c='',q=false;t=t.replace(/^\uFEFF/,'');for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch=='"'){if(t[i+1]=='"'){c+='"';i++}else q=false}else c+=ch}else if(ch=='"')q=true;else if(ch==','){row.push(c);c=''}else if(ch=='\n'){row.push(c);out.push(row);row=[];c=''}else if(ch!='\r')c+=ch}row.push(c);out.push(row);return out.filter(r=>r.some(x=>x.trim()))}
+async function pick(file,cmrl){if(!file)return;if(!/\.csv$/i.test(file.name))return alert('Choose a .csv file. Save Excel sheets as CSV first.');const text=await file.text(),[head,...rows]=parseCSV(text),norm=s=>s.toLowerCase().replace(/[^a-z]/g,'');if(!rows.length)return alert('The file has no data rows.');pending={cmrl,name:file.name,text,head,rows,map:Object.fromEntries((cmrl?CFIELDS:FIELDS).map(f=>[f,head.findIndex(h=>norm(h)==norm(f))]))};render()}
+function importFile(){
+ const vid=F.upVendor,date=F.upDate;if(!vid||!date)return alert('Select the vendor and reporting date.');
+ if(['TXN_Reference_Number','Ticket_Amount'].some(f=>pending.map[f]<0))return alert('Map the reference and amount columns.');
+ if(BATCH.some(b=>b.Vendor_ID==vid&&b.text==pending.text))return alert('This file was already imported for this vendor.');
+ const id='B'+(BATCH.length+1),old=new Set(VENDOR.filter(r=>r.Vendor_ID==vid).map(r=>r.TXN_Reference_Number)),seen=new Set(),errors=[];let ok=0,dup=0;
+ pending.rows.forEach((row,i)=>{const g=f=>(row[pending.map[f]]||'').trim(),ref=g('TXN_Reference_Number'),amt=Number(g('Ticket_Amount')),when=g('Purchase_DateTime')||date;
+  const err=!ref?'Missing reference':!(amt>0)?'Amount must be a positive number':!when.startsWith(date)?'Date must be '+date+' (YYYY-MM-DD)':old.has(ref)?'Already imported earlier':'';
+  if(old.has(ref)||seen.has(ref))dup++;
+  if(err)return errors.push({Row:i+2,Reference:ref,Error:err});
+  seen.add(ref);ok++;
+  VENDOR.push({...Object.fromEntries(FIELDS.map(f=>[f,g(f)])),Vendor_Transaction_ID:id+'-'+i,Vendor_ID:vid,Upload_Batch_ID:id,Vendor_Name:vname(vid),Ticket_Amount:amt,Refund_Amount:Number(g('Refund_Amount'))||0,Payment_Status:g('Payment_Status')||'Success',Ticket_Status:g('Ticket_Status')||'Issued',Purchase_DateTime:when})});
+ BATCH.push({Upload_Batch_ID:id,Vendor_ID:vid,File_Name:pending.name,File_Type:'CSV',Report_Date_From:date,Report_Date_To:date,Total_Rows:pending.rows.length,Successful_Rows:ok,Failed_Rows:errors.length,Duplicate_Rows:dup,Upload_Status:ok?errors.length?'Partial':'Imported':'Failed',Uploaded_By:role,Uploaded_At:now(),errors,text:pending.text});
+ pending=null;reconcile(date,vid);render();
+}
+const CMRL_BATCH=[],CFIELDS=['TXN_Reference_Number','Ticket_ID','Vendor_Code','Source_Station','Destination_Station','Ticket_Amount','Payment_Method','Payment_Status','Ticket_Status','Refund_Reference','Refund_Amount','Refund_Status','Purchase_DateTime'];
+const dropBox=cmrl=>`<div class="drop" ondragover="event.preventDefault()" ondrop="event.preventDefault();pick(event.dataTransfer.files[0],${cmrl})">Drop a CSV file here, or <input type="file" accept=".csv" onchange="pick(this.files[0],${cmrl})"></div>`;
+const mapBox=(fields,fn)=>pending?`<h2>Map columns: ${esc(pending.name)}, ${pending.rows.length} rows</h2><div class="bar">${fields.map(f=>`<label>${f.replace(/_/g,' ')}<br><select onchange="pending.map['${f}']=+this.value"><option value="-1">Not in file</option>${pending.head.map((h,i)=>`<option value="${i}" ${pending.map[f]==i?'selected':''}>${esc(h)}</option>`).join('')}</select></label>`).join('')}</div><div class="scroll"><table>${[pending.head,...pending.rows.slice(0,3)].map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table></div><p><button onclick="${fn}()">Import file</button></p>`:'';
+function importCMRL(){
+ if(['TXN_Reference_Number','Ticket_Amount','Purchase_DateTime'].some(f=>pending.map[f]<0))return alert('Map the reference, amount and purchase date columns.');
+ const id='CB'+(CMRL_BATCH.length+1),key=(v,ref)=>v+'|'+ref,old=new Set(CMRL.map(c=>key(c.Vendor_ID,c.TXN_Reference_Number))),errors=[],pairs=new Set();let ok=0;
+ pending.rows.forEach((row,i)=>{const g=f=>(row[pending.map[f]]||'').trim(),ref=g('TXN_Reference_Number'),amt=Number(g('Ticket_Amount')),when=g('Purchase_DateTime'),code=g('Vendor_Code').toUpperCase(),vid=code?VENDOR_MASTER.find(v=>!v.Removed&&v.Vendor_Code.toUpperCase()==code)?.Vendor_ID:F.cVendor;
+  const err=!ref?'Missing reference':!(amt>0)?'Amount must be a positive number':!/^\d{4}-\d{2}-\d{2}/.test(when)?'Date must be YYYY-MM-DD':!vid||!isActive(vid)?'Vendor is missing, unknown or inactive':old.has(key(vid,ref))?'Already in CMRL records':'';
+  if(err)return errors.push({Row:i+2,Reference:ref,Error:err});
+  ok++;pairs.add(when.slice(0,10)+'|'+vid);
+  CMRL.push({...Object.fromEntries(CFIELDS.filter(f=>f!='Vendor_Code').map(f=>[f,g(f)])),CMRL_Transaction_ID:id+'-'+i,Vendor_ID:vid,Ticket_Amount:amt,Refund_Amount:Number(g('Refund_Amount'))||0,Payment_Status:g('Payment_Status')||'Success',Ticket_Status:g('Ticket_Status')||'Issued'})});
+ CMRL_BATCH.push({Batch_ID:id,File_Name:pending.name,Total_Rows:pending.rows.length,Successful_Rows:ok,Failed_Rows:errors.length,Uploaded_By:role,Uploaded_At:now(),errors});
+ pairs.forEach(p=>reconcile(...p.split('|')));AUDIT.push(now()+' · '+role+' imported '+ok+' CMRL records');pending=null;render();alert(ok+' rows imported, '+errors.length+' rejected.');
+}
+const cmrlUpload=()=>(canEdit()?`<h2>Upload CMRL transactions</h2><div class="bar">${sel('cVendor','Vendor for rows without a vendor code',activeOpts())}<button onclick="sampleCMRL()">Download sample CMRL CSV</button></div>${dropBox(true)}${mapBox(CFIELDS,'importCMRL')}`:'')+(CMRL_BATCH.length?'<h2>CMRL upload history</h2>'+table(['Batch_ID','File_Name','Total_Rows','Successful_Rows','Failed_Rows','Uploaded_By','Uploaded_At'],[...CMRL_BATCH].reverse(),b=>modal(`<h2>${esc(b.File_Name)}</h2>${b.errors.map(e=>`<div>Row ${e.Row}: ${esc(e.Error)} ${esc(e.Reference)}</div>`).join('')||'<p>No row errors.</p>'}`)):'')+'<h2>Transaction records</h2>';
+function sampleCMRL(){download('sample_cmrl.csv',CMRL.slice(0,4).map((c,i)=>({...Object.fromEntries(CFIELDS.map(f=>[f,c[f]??''])),Vendor_Code:VENDOR_MASTER.find(v=>v.Vendor_ID==c.Vendor_ID).Vendor_Code,TXN_Reference_Number:'NEW'+i,Purchase_DateTime:'2026-12-29 10:00'})))}
+function sample(){download('sample_vendor.csv',CMRL.slice(0,4).map((c,i)=>({...Object.fromEntries(FIELDS.map(f=>[f,c[f]??''])),TXN_Reference_Number:'NEW'+i,Purchase_DateTime:'2026-12-29 10:00'})))}
+
+// Vendor and user add/edit
+function edit(type,row){editing={type,row};const fields=type=='v'?['Vendor_Code','Vendor_Name','Category','Status']:['Employee_Name','Employee_ID','Email','Role'];
+ modal(`<h2>${row?'Edit':'Add'} ${type=='v'?'vendor':'user'}</h2>${fields.map(f=>`<p><label>${f.replace(/_/g,' ')}<br>${f=='Role'?`<select id="f_${f}">${Object.keys(ACCESS).map(r=>`<option ${row?.Role==r?'selected':''}>${r}</option>`).join('')}</select>`:f=='Status'?`<select id="f_${f}">${['Active','Inactive'].map(x=>`<option ${row?.Status==x?'selected':''}>${x}</option>`).join('')}</select>`:f=='Category'?`<select id="f_${f}">${['Ticket booking','Payment gateway'].map(x=>`<option ${row?.Category==x?'selected':''}>${x}</option>`).join('')}</select>`:`<input id="f_${f}" value="${esc(row?.[f])}">`}</label></p>`).join('')}<div class="bar"><button onclick="saveEdit('${fields}')">Save</button>${row?`<button onclick="toggle()">${row.Status=='Active'?'Deactivate':'Activate'}</button>`:''}</div>`)}
+function saveEdit(f){const o=Object.fromEntries(f.split(',').map(k=>[k,$('f_'+k).value.trim()])),list=editing.type=='v'?VENDOR_MASTER:USERS,k=editing.type=='v'?'Vendor_Code':'Employee_ID';if(Object.values(o).some(v=>!v))return alert('Fill in every field.');if(list.some(x=>!x.Removed&&x!=editing.row&&x[k]==o[k]))return alert(k.replace('_',' ')+' already exists.');editing.row?Object.assign(editing.row,o):list.push({...(editing.type=='v'?{Vendor_ID:'V'+(list.length+1)}:{}),Status:'Active',...o});if(editing.type=='v')reconcile();$('dlg').close();render()}
+function toggle(){editing.row.Status=editing.row.Status=='Active'?'Inactive':'Active';if(editing.type=='v')reconcile();$('dlg').close();render()}
+function removeVendor(){modal(`<h2>Remove vendor</h2><p><select id="rmv" onchange="fillRemove()"><option value="">Select vendor</option>${VENDOR_MASTER.filter(v=>!v.Removed).map(v=>`<option value="${v.Vendor_ID}">${esc(v.Vendor_Code+' · '+v.Vendor_Name)}</option>`).join('')}</select></p>${['Code','Name','Category'].map(x=>`<p><label>Vendor ${x}<br><input id="rm_${x}" readonly></label></p>`).join('')}<div id="ask"></div>`)}
+function fillRemove(){const v=VENDOR_MASTER.find(x=>x.Vendor_ID==$('rmv').value);$('rm_Code').value=v?.Vendor_Code||'';$('rm_Name').value=v?.Vendor_Name||'';$('rm_Category').value=v?.Category||'';$('ask').innerHTML=v?`<p class="bad">Remove ${esc(v.Vendor_Name)}? It leaves the vendor list and new comparisons. Past transactions are kept.</p><button onclick="confirmRemove('${v.Vendor_ID}')">Yes, remove vendor</button>`:''}
+function confirmRemove(id){const v=VENDOR_MASTER.find(x=>x.Vendor_ID==id);v.Removed=true;v.Status='Inactive';AUDIT.push(now()+' · '+role+' removed vendor '+v.Vendor_Name);$('dlg').close();render()}
+function run(){const n=reconcile(F.runDate,F.runVendor);AUDIT.push(now()+' · '+role+' reconciled '+n+' references');F.from=F.to=F.runDate||'';F.vendor=F.runVendor||'';pg=0;render();alert(n+' references compared.')}
+
+const VIEWS={
+Dashboard(){const r=results(),c=r.filter(x=>x.CMRL_Transaction_ID),v=r.filter(x=>x.Vendor_Transaction_ID),n=s=>r.filter(x=>x.Reconciliation_Status==s).length,cr=sum(c,'CMRL_Amount'),vr=sum(v,'Vendor_Amount'),days=Object.entries(group(r,'Date')).sort();
+ const cm=filt(CMRL),vt=filt(VENDOR);
+ return bar(STAT)+`<div class="stats">${[['CMRL transactions',cm.length],['Vendor transactions',vt.length],['Matched',n('MATCHED')],['Amount mismatches',n('AMOUNT_MISMATCH')],['CMRL only',n('CMRL_ONLY')],['Vendor only',n('VENDOR_ONLY')],['Refund transactions',cm.filter(x=>x.Refund_Reference).length],['Pending reviews',r.filter(x=>/Open|In review/.test(x.Review_Status)).length],['CMRL ticket value',money(cr)],['Vendor ticket value',money(vr)],['Difference',money(cr-vr)]].map(([l,x])=>`<div>${l}<b>${x}</b></div>`).join('')}</div>`+meters('Reconciliation status',STAT.map(s=>[s,n(s)]))+meters('Transactions by vendor',Object.entries(group(v,'Vendor_Name')).map(([k,a])=>[k,a.length]))+meters('Daily ticket value',days.flatMap(([d,a])=>[[d+' CMRL',sum(a,'CMRL_Amount')],[d+' Vendor',sum(a,'Vendor_Amount')]]),money)+'<h2>Recent uploads</h2>'+table(['File_Name','Vendor_ID','Upload_Status','Uploaded_At'],BATCH.slice(-5).reverse())+'<h2>Recent reconciliation activity</h2>'+(AUDIT.slice(-5).reverse().map(a=>`<div>${esc(a)}</div>`).join('')||'<p class="mut">Initial demo run only.</p>')},
+'CMRL Transactions':()=>cmrlUpload()+bar(['Issued','Cancelled'])+table(['Ticket_ID','TXN_Reference_Number','Source_Station','Destination_Station','Ticket_Amount','Payment_Method','Ticket_Status','Purchase_DateTime'],filt(CMRL),r=>modal(kv(r))),
+'Vendor Upload':()=>(canEdit()?`<div class="bar">${sel('upVendor','Select vendor',activeOpts())}<label>Reporting date <input type="date" value="${F.upDate||''}" onchange="set('upDate',this.value)"></label><button onclick="sample()">Download sample CSV</button></div>`+dropBox(false)+(pending?mapBox(FIELDS,'importFile'):''):'')+'<h2>Upload history</h2><p class="mut">Select a batch to see row errors.</p>'+table(['Upload_Batch_ID','Vendor_ID','File_Name','Total_Rows','Successful_Rows','Failed_Rows','Duplicate_Rows','Upload_Status','Uploaded_By','Uploaded_At'],[...BATCH].reverse(),b=>{REG.errors=b.errors||[];modal(`<h2>${esc(b.File_Name)}</h2>${REG.errors.map(e=>`<div>Row ${e.Row}: ${esc(e.Error)} ${esc(e.Reference)}</div>`).join('')||'<p>No row errors.</p>'}${REG.errors.length?'<p><button onclick="download(\'upload_errors.csv\',REG.errors)">Download error report</button></p>':''}`)}),
+'Vendor Management':()=>bar(['Active','Inactive'],'<button onclick="edit(\'v\')">Add vendor</button><button onclick="removeVendor()">Remove vendor</button>')+table(['Vendor_ID','Vendor_Code','Vendor_Name','Category','Status'].map(x=>x=='Vendor_ID'?'ID':x),filt(VENDOR_MASTER.filter(v=>!v.Removed).map(v=>({...v,ID:v.Vendor_ID,Vendor_ID:v.Vendor_ID}))),r=>edit('v',VENDOR_MASTER.find(v=>v.Vendor_ID==r.ID))),
+Reconciliation:()=>(canEdit()?`<div class="bar"><label>Transaction date <input type="date" value="${F.runDate||''}" onchange="F.runDate=this.value"></label>${sel('runVendor','All active vendors',activeOpts())}<button onclick="run()">Start reconciliation</button></div>`:'')+bar(STAT)+table(['Matching_Reference','Date','Vendor_Name','CMRL_Amount','Vendor_Amount','Difference_Amount','Reconciliation_Status','Review_Status'],results(),detail),
+'Payment Management':()=>bar(['Success','Failed','Pending','Reversed'])+table(['TXN_Reference_Number','Merchant_Order_ID','Vendor_ID','Ticket_Amount','Payment_Method','Payment_Status','Purchase_DateTime'],filt(VENDOR),r=>modal(kv(r))),
+'Refund Management':()=>bar(STAT)+table(['Original_Reference','Refund_Reference','Refund_Amount','Cancellation_Status','CMRL_Refund','Vendor_Refund','Verification'],results().flatMap(r=>{const c=CMRL.find(x=>x.CMRL_Transaction_ID==r.CMRL_Transaction_ID),v=VENDOR.find(x=>x.Vendor_Transaction_ID==r.Vendor_Transaction_ID),b=c?.Ticket_Status=='Cancelled'?c:v?.Ticket_Status=='Cancelled'||v?.Refund_Amount?v:null;return b?[{...r,Original_Reference:r.Matching_Reference,Refund_Reference:b.Refund_Reference||'',Refund_Amount:b.Refund_Amount,Cancellation_Status:b.Ticket_Status,CMRL_Refund:c?.Refund_Status||'None',Vendor_Refund:v?.Refund_Status||'None',Verification:c&&v&&c.Refund_Status==v.Refund_Status&&c.Refund_Amount==v.Refund_Amount?'Verified':'Check'}]:[]}),detail),
+'Exception Management':()=>bar(STAT.slice(1))+table(['Matching_Reference','Vendor_Name','Reconciliation_Status','Difference_Amount','Assigned_To','Review_Status','Remarks'],results().filter(r=>r.Reconciliation_Status!='MATCHED'),detail),
+Automation:()=>'<p class="mut">Simulated statuses and schedules. No external system is connected.</p>'+table(['Task','Status','Last_Run','Next_Run','Processed','Succeeded','Failed'],['CMRL data collection','Vendor data collection','Data validation','Transaction matching','Refund verification','Daily report generation'].map((Task,i)=>{const total=[CMRL.length,VENDOR.length,VENDOR.length,RESULTS.length,CMRL.filter(c=>c.Refund_Reference).length,1][i];return{Task,Status:'Simulated: complete',Last_Run:'29 Dec, 06:'+i+'0',Next_Run:'30 Dec, 06:'+i+'0',Processed:total,Succeeded:total,Failed:0}})),
+Reports(){const types=['Daily reconciliation','Weekly reconciliation','Monthly reconciliation','Vendor-wise transaction','Matched transaction','Mismatch','Missing transaction','Refund','Revenue comparison','Upload history'],t=F.type||types[0];let rows=results();
+ const summary=(a,k)=>Object.entries(group(a,k)).sort().map(([p,g])=>({Period_or_Vendor:p,References:g.length,Matched:g.filter(x=>x.Reconciliation_Status=='MATCHED').length,Exceptions:g.filter(x=>x.Reconciliation_Status!='MATCHED').length,CMRL_Value:sum(g,'CMRL_Amount'),Vendor_Value:sum(g,'Vendor_Amount'),Difference:sum(g,'Difference_Amount')}));
+ if(/Daily|Revenue/.test(t))rows=summary(rows,'Date');
+ else if(/Weekly|Monthly/.test(t))rows=summary(rows.map(r=>{const d=new Date(r.Date+'T00:00:00Z');if(t[0]=='W')d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return{...r,P:t[0]=='W'?'Week of '+d.toISOString().slice(0,10):r.Date.slice(0,7)}}),'P');
+ else if(/Vendor-wise/.test(t))rows=summary(rows,'Vendor_Name');
+ else if(/Upload/.test(t))rows=BATCH.filter(b=>(!F.vendor||b.Vendor_ID==F.vendor)&&(!F.from||b.Report_Date_To>=F.from)&&(!F.to||b.Report_Date_From<=F.to)).map(({errors,text,...b})=>b);
+ else rows=rows.filter(r=>{const s=r.Reconciliation_Status;if(/^Matched/.test(t))return s=='MATCHED';if(t=='Mismatch')return/MISMATCH/.test(s);if(/Missing/.test(t))return/_ONLY/.test(s);return CMRL.some(c=>c.CMRL_Transaction_ID==r.CMRL_Transaction_ID&&c.Refund_Reference)||s=='REFUND_MISMATCH'});
+ REG.report=rows;return`<div class="bar">${sel('type','Daily reconciliation',types.slice(1))}<button onclick="download('cmrl_report.csv',REG.report)">Export CSV</button><button onclick="window.print()">Print or save as PDF</button></div>`+bar(STAT)+`<h2>${t} report</h2>`+table(Object.keys(rows[0]||{}),rows,null,100)},
+'User Management':()=>'<div class="bar"><button onclick="edit(\'u\')">Add user</button></div>'+table(['Employee_Name','Employee_ID','Email','Role','Status'],USERS,r=>edit('u',r))
+};
+function render(){REG=[];$('nav').innerHTML=ACCESS[role].map(p=>`<a tabindex="0" class="${p==page?'on':''}" onclick="go('${p}')" onkeydown="if(event.key=='Enter')this.click()">${p}</a>`).join('');$('main').innerHTML=`<h1>${page}</h1>`+VIEWS[page]()}
+function go(p){page=p;F={};pg=0;pending=null;render()}
+$('role').innerHTML=Object.keys(ACCESS).map(r=>`<option>${r}</option>`).join('');
+reconcile();render();
+</script></body></html>
